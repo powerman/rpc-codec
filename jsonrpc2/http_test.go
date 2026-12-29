@@ -176,3 +176,32 @@ func TestHTTPClientContentType(t *testing.T) {
 		ts.Close()
 	}
 }
+
+func TestHTTPClientBadStatus(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		status      int
+		contentType string
+		wanterr     *jsonrpc2.Error
+	}{
+		{http.StatusNotFound, "text/plain; charset=utf-8", jsonrpc2.NewError(-32603, "bad HTTP Status: 404 Not Found")},
+		{http.StatusInternalServerError, "text/html", jsonrpc2.NewError(-32603, "bad HTTP Status: 500 Internal Server Error")},
+		{http.StatusBadGateway, "application/json", jsonrpc2.NewError(-32603, "bad HTTP Status: 502 Bad Gateway")},
+	}
+
+	for _, v := range cases {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", v.contentType)
+			w.WriteHeader(v.status)
+		}))
+		client := jsonrpc2.NewHTTPClient(ts.URL)
+
+		err := jsonrpc2.ServerError(client.Call("Svc.Sum", [2]int{3, 4}, nil))
+		if fmt.Sprintf("%#v", err) != fmt.Sprintf("%#v", v.wanterr) {
+			t.Errorf("status=%d contentType=%q, err = %#v, want %#v", v.status, v.contentType, err, v.wanterr)
+		}
+
+		client.Close()
+		ts.Close()
+	}
+}

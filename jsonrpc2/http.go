@@ -176,20 +176,21 @@ func (conn *httpClientConn) post(b []byte) error {
 		return err
 	}
 
-	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	switch {
-	case mediaType != contentType || err != nil:
-		err = fmt.Errorf("%w: %s", errBadContentType, resp.Header.Get("Content-Type"))
-	case resp.StatusCode == http.StatusOK:
-		conn.ready <- resp.Body
-		return nil
-	case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusAccepted:
-		err = nil
+	var checkErr error
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNoContent, http.StatusAccepted:
+		mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if mediaType != contentType || err != nil {
+			checkErr = fmt.Errorf("%w: %s", errBadContentType, resp.Header.Get("Content-Type"))
+		} else if resp.StatusCode == http.StatusOK {
+			conn.ready <- resp.Body
+			return nil
+		}
 	default:
-		err = fmt.Errorf("%w: %s", errBadStatus, resp.Status)
+		checkErr = fmt.Errorf("%w: %s", errBadStatus, resp.Status)
 	}
 	discardBody(resp)
-	return err
+	return checkErr
 }
 
 // discardBody closes resp.Body after reading it if small,
